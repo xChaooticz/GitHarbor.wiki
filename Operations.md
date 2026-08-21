@@ -13,7 +13,8 @@ curl --fail http://127.0.0.1:8000/api/health
 
 The dashboard shows the last global run, connection state, repository status counts, and individual
 run history. Investigate repositories in `error`; `unavailable` and `unstarred` are preservation
-states and do not mean that the Gitea copy was deleted.
+states and do not mean that the Gitea copy was deleted. A `partial` run with **Last warning** means
+the core mirror succeeded but one or more release assets were safely skipped.
 
 Logs are structured JSON and redact known token patterns. Still protect logs as operational data:
 repository names and failure details may be sensitive.
@@ -29,7 +30,7 @@ curl --fail -X POST http://127.0.0.1:8000/api/sync
 An accepted request returns HTTP `202`. A concurrent global or per-repository run returns `409`
 instead of starting duplicate work. A failed repository can also be retried from its detail page.
 
-These mutation endpoints have no built-in authentication in v0.1. Keep the loopback port binding or
+These mutation endpoints have no built-in authentication. Keep the loopback port binding or
 put the service behind an authenticated proxy.
 
 ## Backups
@@ -79,7 +80,7 @@ then back up the volume and deploy a specific release tag:
 
 ```sh
 git fetch --tags
-git checkout v0.1.1
+git checkout v0.4.0
 docker compose build --pull githarbor
 docker compose up -d --no-deps githarbor
 docker compose logs --tail 100 githarbor
@@ -116,6 +117,37 @@ git lfs fsck
 
 If LFS data exists only on a non-default branch, also check that branch. GitHarbor transfers objects
 reachable from all mirrored refs, not only the default branch.
+
+## Verify wiki preservation
+
+For a GitHub repository with at least one wiki page, open the **Wiki** tab on its managed Gitea
+destination. The page content and revision history should be present. You can also verify the Git
+history directly:
+
+```sh
+git clone https://gitea.example.com/github-backups/example.wiki.git wiki-restore-test
+git -C wiki-restore-test log --oneline --all
+```
+
+Repositories with the GitHub wiki feature disabled, or enabled without any pages, are intentionally
+skipped. A populated wiki that cannot be cloned or pushed makes the repository sync fail visibly.
+
+## Verify release preservation
+
+Open the **Releases** page of a managed Gitea repository and compare its tag, title, body,
+draft/prerelease state, and downloadable assets with GitHub. GitHarbor processes assets one at a
+time and validates their byte count; when GitHub supplies a SHA-256 digest, it validates that too.
+
+If an asset cannot be transferred, the repository remains `active`, its run is `partial`, and the
+repository detail page shows **Last warning**. Correct the Gitea attachment setting, reverse-proxy
+body-size limit, storage capacity, permissions, or timeout, then retry the repository. Later syncs
+retry skipped assets automatically.
+
+With `RELEASE_ASSET_MODE=latest`, verify that only GitHub's latest published stable release has
+managed attachments. When a newer stable release becomes latest, its assets are uploaded and the
+previous latest release's safely identified managed assets are removed. Draft and prerelease
+metadata is still mirrored, but their assets are not retained in this mode. If the new latest asset
+set is incomplete or fails, the older managed assets remain as a fallback until a retry succeeds.
 
 ## Disaster recovery order
 

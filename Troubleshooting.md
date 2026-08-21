@@ -8,7 +8,7 @@ docker compose logs --tail 200 githarbor
 ```
 
 Then open the dashboard and the affected repository's detail page. GitHarbor records the last error
-per repository and keeps global run history in SQLite.
+or release-asset warning per repository and keeps global run history in SQLite.
 
 ## Container exits during startup
 
@@ -118,6 +118,48 @@ After correction, retry the repository and validate by cloning from Gitea, then 
 git lfs pull
 git lfs fsck
 ```
+
+## Release asset is skipped or the run is `partial`
+
+Open the repository detail page and read **Last warning**. GitHarbor keeps the repository `active`
+and marks its run `partial` when Git, LFS, wiki, and release metadata succeeded but an individual
+release asset could not be preserved.
+
+Check all of the following:
+
+1. Release attachments are enabled in Gitea.
+2. The file is no larger than Gitea's configured per-attachment maximum.
+3. A reverse proxy does not enforce a smaller request-body limit than Gitea.
+4. Gitea accepts the asset's file type and has free storage.
+5. The Gitea token can write the destination repository.
+6. `RELEASE_ASSET_TIMEOUT_SECONDS` is long enough for both the download and upload.
+
+GitHarbor queries Gitea's attachment-settings API and skips files that exceed its advertised limit
+before downloading them. That API cannot reveal a stricter reverse-proxy limit, so GitHarbor also
+catches an actual HTTP `413` or other upload rejection, records the warning, continues with the next
+asset, and retries the skipped asset on a later sync.
+
+## Container package is missing or skipped
+
+Container packages are opt-in and currently limited to packages explicitly linked to repositories
+owned by `GITHUB_USERNAME`. Packages linked only to starred repositories are intentionally ignored.
+
+Check all of the following:
+
+1. `PACKAGES_ENABLED=true` and the container was recreated after changing `.env`.
+2. `GITHUB_PACKAGES_TOKEN` is a classic PAT with `read:packages`, has any required SSO approval, and
+   can download the package from `GITHUB_CONTAINER_REGISTRY`.
+3. The GitHub package page shows a repository connection to the owned source repository.
+4. The Gitea token has `write:package`, plus its existing repository and namespace permissions.
+5. The GitHarbor container can reach both registries and trusts their TLS certificates.
+6. Gitea package storage, its container size limit, and any reverse proxy allow the image.
+7. `PACKAGE_TRANSFER_TIMEOUT_SECONDS` is long enough for the complete multi-platform image.
+
+In `latest` mode, GitHarbor requires a literal `latest` tag. A warning about no literal tag means it
+deliberately refused to guess from timestamps; use `all` or publish `latest` upstream. Gitea does not
+advertise its container-package size limit through a standard API. `PACKAGE_MAX_BYTES` can skip an
+estimated oversized image early, but an actual Gitea or proxy rejection remains possible and is
+reported in **Last warning**. A failed new-latest transfer keeps the previously managed image.
 
 ## Large repository times out
 
