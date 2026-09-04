@@ -60,9 +60,11 @@ intent easier to audit.
 
 ## Do not pre-create destination repositories
 
-GitHarbor creates each repository with a management marker in its Gitea description. Before every
-push, it requires the marker to match the stable GitHub repository ID and repository kind. This
-prevents an accidental mirror push from overwriting an unrelated repository.
+GitHarbor copies the GitHub repository description into Gitea and appends readable source provenance
+plus a management marker. Before every push, it requires the marker to match the stable GitHub
+repository ID and repository kind. This prevents an accidental mirror push from overwriting an
+unrelated repository. GitHub description changes are applied during the next sync; removing the
+marker manually makes later syncs fail closed.
 
 If you manually create a repository at a path GitHarbor wants, synchronization stops with a marker
 error. Rename or remove the unrelated empty repository through Gitea after confirming its contents;
@@ -71,11 +73,12 @@ do not copy or forge GitHarbor's marker.
 ## Repository names
 
 - Owned `github-user/my-project` becomes `github-backups/my-project`.
-- Starred `some-owner/tool` becomes a name such as
-  `github-archive/some-owner--tool--gh123456`.
+- Starred `some-owner/tool` normally becomes `github-archive/some-owner--tool`.
 
-The numeric suffix is the stable GitHub repository ID. It avoids collisions and lets GitHarbor keep
-the same Gitea destination after an upstream rename or transfer.
+GitHarbor adds the stable-ID suffix `--gh123456` only when normalized names or an existing Gitea
+path collide. On upgrade, an old always-suffixed repository is renamed automatically when its
+management marker matches and the clean path is free. Collision names and destinations whose source
+was renamed or transferred remain unchanged.
 
 ## LFS prerequisite
 
